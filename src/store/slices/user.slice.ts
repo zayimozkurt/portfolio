@@ -27,6 +27,7 @@ const initialState: SerializedUserModel = {
     experiences: [],
     educations: [],
     portfolioItems: [],
+    testimonials: [],
 };
 
 const userSlice = createSlice({

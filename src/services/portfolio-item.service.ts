@@ -10,13 +10,21 @@ import { ReadMultipleExtendedPortfolioItemsResponse } from '@/types/response/por
 import { ReadMultiplePortfolioItemsResponse } from '@/types/response/portfolio-item/read-multiple-portfolio-items.response';
 import { ReadSingleExtendedPortfolioItemResponse } from '@/types/response/portfolio-item/read-single-extended-portfolio-item.response';
 import { ReadSinglePortfolioItemResponse } from '@/types/response/portfolio-item/read-single-portfolio-item.response';
-import { UploadPortfolioItemImageResponse } from '@/types/response/portfolio-item/upload-portfolio-item-image.response';
+import { CreateVideoUploadUrlResponse } from '@/types/response/content-media/create-video-upload-url.response';
+import { UploadContentImageResponse } from '@/types/response/content-media/upload-content-image.response';
 import { ResponseBase } from '@/types/response/response-base';
 import { TransactionClient } from '@/types/transaction-client.type';
-import { extractImageUrlsFromTipTapJson } from '@/utils/extract-image-urls-from-tip-tap-json.util';
+import { ContentMediaStorage } from '@/services/storage/content-media-storage';
+import { CreateVideoUploadUrlDto } from '@/types/dto/content-media/create-video-upload-url.dto';
 import { supabase } from '@/utils/supabase-client';
 import { getUserId } from '@/utils/get-user-id.util';
 import { prisma } from 'prisma/prisma-client';
+
+// The cover image shares the item's folder but is not part of its content, so
+// content clean-up must leave it alone.
+const portfolioItemMediaStorage = new ContentMediaStorage(SupabaseBucketName.PORTFOLIO_ITEM_IMAGES, [
+    PORTFOLIO_ITEM_COVER_IMAGE_PREFIX,
+]);
 
 export class PortfolioItemService {
     private constructor() {}
@@ -180,15 +188,7 @@ export class PortfolioItemService {
                 });
             });
 
-            const { data: files } = await supabase.storage.from(SupabaseBucketName.PORTFOLIO_ITEM_IMAGES).list(id);
-
-            if (files && files.length > 0) {
-                const filePaths = files.map((f) => `${id}/${f.name}`);
-
-                const supabaseResponse = await supabase.storage.from(SupabaseBucketName.PORTFOLIO_ITEM_IMAGES).remove(filePaths);
-
-                if (supabaseResponse.error) console.error(supabaseResponse.error);
-            }
+            await portfolioItemMediaStorage.removeAll(id);
 
             return { isSuccess: true, message: 'portfolio item deleted', statusCode: 200 };
         } catch (error) {
@@ -215,37 +215,26 @@ export class PortfolioItemService {
     static async uploadImage(
         file: File,
         uploadPortfolioItemImageDto: UploadPortfolioItemImageDto
-    ): Promise<UploadPortfolioItemImageResponse> {
+    ): Promise<UploadContentImageResponse> {
         const { portfolioItemId } = uploadPortfolioItemImageDto;
 
         try {
-            const portfolioItem = await prisma.portfolioItem.findUnique({ where: { id: portfolioItemId } });
-            if (!portfolioItem) {
-                return { isSuccess: false, message: 'portfolio item not found', statusCode: 404 };
-            }
+            const portfolioItem = await prisma.portfolioItem.findUnique({ where: { id: portfolioItemId }, select: { id: true } });
+            if (!portfolioItem) return { isSuccess: false, message: 'portfolio item not found', statusCode: 404 };
 
-            const buffer = Buffer.from(await file.arrayBuffer());
-            const sanitizedFilename = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-            const storagePath = `${portfolioItemId}/${Date.now()}_${sanitizedFilename}`;
+            return await portfolioItemMediaStorage.uploadImage(portfolioItemId, file);
+        } catch (error) {
+            console.error(error);
+            return { isSuccess: false, message: "internal server error", statusCode: 500 };
+        }
+    }
 
-            const { error: uploadError } = await supabase.storage
-                .from(SupabaseBucketName.PORTFOLIO_ITEM_IMAGES)
-                .upload(storagePath, buffer, { contentType: file.type });
+    static async createVideoUploadUrl(dto: CreateVideoUploadUrlDto): Promise<CreateVideoUploadUrlResponse> {
+        try {
+            const portfolioItem = await prisma.portfolioItem.findUnique({ where: { id: dto.entityId }, select: { id: true } });
+            if (!portfolioItem) return { isSuccess: false, message: 'portfolio item not found', statusCode: 404 };
 
-            if (uploadError) {
-                return { isSuccess: false, message: uploadError.message, statusCode: 500 };
-            }
-
-            const { data: publicUrlData } = supabase.storage
-                .from(SupabaseBucketName.PORTFOLIO_ITEM_IMAGES)
-                .getPublicUrl(storagePath);
-
-            return {
-                isSuccess: true,
-                message: 'image uploaded',
-                url: publicUrlData.publicUrl,
-                statusCode: 200,
-            };
+            return await portfolioItemMediaStorage.createVideoUploadUrl(dto.entityId, dto.fileName, dto.contentType, dto.size);
         } catch (error) {
             console.error(error);
             return { isSuccess: false, message: "internal server error", statusCode: 500 };
@@ -258,36 +247,7 @@ export class PortfolioItemService {
         }
 
         try {
-            const { data: files } = await supabase.storage
-                .from(SupabaseBucketName.PORTFOLIO_ITEM_IMAGES)
-                .list(dto.portfolioItemId)
-            ;
-        
-            if (!files || files.length === 0) return { isSuccess: true, message: 'no orphaned images to remove', statusCode: 200 };
-
-            const referencedUrls = extractImageUrlsFromTipTapJson(dto.content);
-
-            const orphanedPaths: string[] = [];
-            for (const file of files) {
-                if (file.name.startsWith(PORTFOLIO_ITEM_COVER_IMAGE_PREFIX)) {
-                    continue;
-                }
-
-                const filePath = `${dto.portfolioItemId}/${file.name}`;
-                const { data: publicUrlData } = supabase.storage
-                    .from(SupabaseBucketName.PORTFOLIO_ITEM_IMAGES)
-                    .getPublicUrl(filePath);
-
-                if (!referencedUrls.has(publicUrlData.publicUrl)) {
-                    orphanedPaths.push(filePath);
-                }
-            }
-
-            if (orphanedPaths.length > 0) {
-                await supabase.storage.from(SupabaseBucketName.PORTFOLIO_ITEM_IMAGES).remove(orphanedPaths);
-            }
-
-            return { isSuccess: true, message: 'orphaned images removed', statusCode: 200 };
+            return await portfolioItemMediaStorage.removeOrphans(dto.portfolioItemId, dto.content);
         } catch (error) {
             console.error(error);
             return { isSuccess: false, message: "internal server error", statusCode: 500 };

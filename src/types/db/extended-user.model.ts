@@ -2,7 +2,7 @@ import { Prisma } from '@/generated/client';
 import { WithSerializedDates } from '@/types/db/with-serialized-dates.type';
 
 export type ExtendedUserModel = Prisma.UserGetPayload<{
-    omit: { passwordHash: true, failedSignInAttempts: true, lockedUntil: true },
+    omit: { passwordHash: true, failedSignInAttempts: true, lockedUntil: true, sessionVersion: true },
     include: {
         skills: true,
         userImages: true,
@@ -10,6 +10,7 @@ export type ExtendedUserModel = Prisma.UserGetPayload<{
         experiences: { include: { skills: true } },
         educations: { include: { skills: true } },
         portfolioItems: { include: { skills: true } },
+        testimonials: true,
     }
 }>;
 

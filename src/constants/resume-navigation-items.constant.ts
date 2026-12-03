@@ -5,4 +5,5 @@ export const RESUME_NAVIGATION_ITEMS = [
     { id: ResumeNavigationItemId.SKILLS, label: 'Skills' },
     { id: ResumeNavigationItemId.EXPERIENCE, label: 'Experience' },
     { id: ResumeNavigationItemId.EDUCATION, label: 'Education' },
+    { id: ResumeNavigationItemId.TESTIMONIALS, label: 'Testimonials' },
 ];

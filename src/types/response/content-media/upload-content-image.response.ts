@@ -1,5 +1,5 @@
 import { ResponseBase } from '@/types/response/response-base';
 
-export interface UploadSkillImageResponse extends ResponseBase {
+export interface UploadContentImageResponse extends ResponseBase {
     url?: string;
 }

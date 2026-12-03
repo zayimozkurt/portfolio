@@ -8,12 +8,15 @@ import { UpdateSkillDto } from '@/types/dto/skill/update-skill.dto';
 import { UploadSkillImageDto } from '@/types/dto/skill/upload-skill-image.dto';
 import { ResponseBase } from '@/types/response/response-base';
 import { ReadSingleSkillResponse } from '@/types/response/skill/read-single-skill.response';
-import { UploadSkillImageResponse } from '@/types/response/skill/upload-skill-image.response';
+import { CreateVideoUploadUrlResponse } from '@/types/response/content-media/create-video-upload-url.response';
+import { UploadContentImageResponse } from '@/types/response/content-media/upload-content-image.response';
 import { TransactionClient } from '@/types/transaction-client.type';
-import { extractImageUrlsFromTipTapJson } from '@/utils/extract-image-urls-from-tip-tap-json.util';
-import { supabase } from '@/utils/supabase-client';
+import { ContentMediaStorage } from '@/services/storage/content-media-storage';
+import { CreateVideoUploadUrlDto } from '@/types/dto/content-media/create-video-upload-url.dto';
 import { getUserId } from '@/utils/get-user-id.util';
 import { prisma } from 'prisma/prisma-client';
+
+const skillMediaStorage = new ContentMediaStorage(SupabaseBucketName.SKILL_IMAGES);
 
 export class SkillService {
     private constructor() {}
@@ -145,6 +148,8 @@ export class SkillService {
                 });
             });
 
+            await skillMediaStorage.removeAll(id);
+
             return { isSuccess: true, message: 'skill deleted', statusCode: 200 };
         } catch (error) {
             console.error(error);
@@ -165,37 +170,24 @@ export class SkillService {
         }
     }
 
-    static async uploadImage(file: File, dto: UploadSkillImageDto): Promise<UploadSkillImageResponse> {
-        const { skillId } = dto;
-
+    static async uploadImage(file: File, dto: UploadSkillImageDto): Promise<UploadContentImageResponse> {
         try {
-            const skill = await prisma.skill.findUnique({ where: { id: skillId } });
-            if (!skill) {
-                return { isSuccess: false, message: 'skill not found', statusCode: 404 };
-            }
+            const skill = await prisma.skill.findUnique({ where: { id: dto.skillId }, select: { id: true } });
+            if (!skill) return { isSuccess: false, message: 'skill not found', statusCode: 404 };
 
-            const buffer = Buffer.from(await file.arrayBuffer());
-            const sanitizedFilename = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-            const storagePath = `${skillId}/${Date.now()}_${sanitizedFilename}`;
+            return await skillMediaStorage.uploadImage(dto.skillId, file);
+        } catch (error) {
+            console.error(error);
+            return { isSuccess: false, message: "internal server error", statusCode: 500 };
+        }
+    }
 
-            const { error: uploadError } = await supabase.storage
-                .from(SupabaseBucketName.SKILL_IMAGES)
-                .upload(storagePath, buffer, { contentType: file.type });
+    static async createVideoUploadUrl(dto: CreateVideoUploadUrlDto): Promise<CreateVideoUploadUrlResponse> {
+        try {
+            const skill = await prisma.skill.findUnique({ where: { id: dto.entityId }, select: { id: true } });
+            if (!skill) return { isSuccess: false, message: 'skill not found', statusCode: 404 };
 
-            if (uploadError) {
-                return { isSuccess: false, message: uploadError.message, statusCode: 500 };
-            }
-
-            const { data: publicUrlData } = supabase.storage
-                .from(SupabaseBucketName.SKILL_IMAGES)
-                .getPublicUrl(storagePath);
-
-            return {
-                isSuccess: true,
-                message: 'image uploaded',
-                url: publicUrlData.publicUrl,
-                statusCode: 200,
-            };
+            return await skillMediaStorage.createVideoUploadUrl(dto.entityId, dto.fileName, dto.contentType, dto.size);
         } catch (error) {
             console.error(error);
             return { isSuccess: false, message: "internal server error", statusCode: 500 };
@@ -206,29 +198,9 @@ export class SkillService {
         if (typeof dto.content !== 'object' || (dto.content as { type: string }).type !== 'doc') {
             return { isSuccess: false, message: 'content is not in intended form', statusCode: 400 };
         }
+
         try {
-            const { data: files } = await supabase.storage.from(SupabaseBucketName.SKILL_IMAGES).list(dto.skillId);
-            if (!files || files.length === 0) return { isSuccess: true, message: 'no orphaned images to remove', statusCode: 200 };
-
-            const referencedUrls = extractImageUrlsFromTipTapJson(dto.content);
-
-            const orphanedPaths: string[] = [];
-            for (const file of files) {
-                const filePath = `${dto.skillId}/${file.name}`;
-                const { data: publicUrlData } = supabase.storage
-                    .from(SupabaseBucketName.SKILL_IMAGES)
-                    .getPublicUrl(filePath);
-
-                if (!referencedUrls.has(publicUrlData.publicUrl)) {
-                    orphanedPaths.push(filePath);
-                }
-            }
-
-            if (orphanedPaths.length > 0) {
-                await supabase.storage.from(SupabaseBucketName.SKILL_IMAGES).remove(orphanedPaths);
-            }
-
-            return { isSuccess: true, message: 'orphaned images removed', statusCode: 200 };
+            return await skillMediaStorage.removeOrphans(dto.skillId, dto.content);
         } catch (error) {
             console.error(error);
             return { isSuccess: false, message: "internal server error", statusCode: 500 };

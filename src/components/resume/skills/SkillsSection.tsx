@@ -197,6 +197,9 @@ export function SkillsSection({ id }: { id?: string }) {
             />
 
             <div className="mt-6">
+                {/* At the top, like "+ Add Education", so it is reachable without scrolling past every skill. */}
+                {isEditMode && <CreateSkillForm isSaving={isSaving} setIsSaving={setIsSaving} />}
+
                 <div className={`grid grid-cols-2 sm:grid-cols-${COLS} justify-between gap-4`}>
                     {isEditMode ? (
                         <DndContext
@@ -256,12 +259,6 @@ export function SkillsSection({ id }: { id?: string }) {
                     </button>
                 )}
 
-                {isEditMode && (
-                    <CreateSkillForm
-                        isSaving={isSaving}
-                        setIsSaving={setIsSaving}
-                    />
-                )}
             </div>
         </div>
     );

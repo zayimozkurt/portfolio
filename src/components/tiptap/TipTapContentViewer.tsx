@@ -1,18 +1,17 @@
 'use client';
 
 import LoadingSpinner from '@/components/LoadingSpinner';
-import HorizontalRule from '@tiptap/extension-horizontal-rule';
-import Image from '@tiptap/extension-image';
-import Link from '@tiptap/extension-link';
-import Youtube from '@tiptap/extension-youtube';
+import { getContentExtensions } from '@/components/tiptap/content-extensions';
 import { EditorContent, useEditor } from '@tiptap/react';
-import StarterKit from '@tiptap/starter-kit';
-import { Circle } from 'lucide-react'; // Or any icon library you use
+import { Circle } from 'lucide-react';
+
+/** Leaf nodes that count as content even though they carry no text. */
+const NON_TEXT_CONTENT_NODES = new Set(['image', 'video', 'horizontalRule', 'youtube']);
 
 export default function TipTapContentViewer({ content }: { content: object }) {
     const editor = useEditor({
         immediatelyRender: false,
-        extensions: [StarterKit, Image, Link, HorizontalRule, Youtube.configure({ controls: true, nocookie: true })],
+        extensions: getContentExtensions({ isEditable: false }),
         content: content,
         editable: false,
         editorProps: {
@@ -33,15 +32,8 @@ export default function TipTapContentViewer({ content }: { content: object }) {
         const json = editor.getJSON();
 
         const hasContent = json.content?.some((node: any) => {
-            // If the node is an image, it's not empty
             // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-            if (node.type === 'image') return true;
-
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-            if (node.type === 'horizontalRule') return true;
-
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-            if (node.type === 'youtube') return true;
+            if (NON_TEXT_CONTENT_NODES.has(node.type)) return true;
 
             // If the node has nested content (like a list or custom block), it's not empty
             // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access

@@ -1,44 +1,29 @@
 'use client';
 
 import LoadingSpinner from '@/components/LoadingSpinner';
+import { getContentExtensions } from '@/components/tiptap/content-extensions';
 import EditorToolbar from '@/components/tiptap/TipTapEditorToolbar';
-import HorizontalRule from '@tiptap/extension-horizontal-rule';
-import Image from '@tiptap/extension-image';
-import Link from '@tiptap/extension-link';
-import Youtube from '@tiptap/extension-youtube';
+import { ContentMediaUploadConfig } from '@/types/content-media-upload-config.interface';
 import { EditorContent, useEditor } from '@tiptap/react';
-import StarterKit from '@tiptap/starter-kit';
 
 export default function ContentEditor({
     initialContent,
     onContentChange,
-    entityId,
-    imageUploadUrl,
-    entityIdField,
+    media,
     onSave,
     isSaving,
     onCancel,
 }: {
     initialContent?: any;
     onContentChange?: (content: any) => void;
-    entityId: string;
-    imageUploadUrl: string;
-    entityIdField: string;
+    media: ContentMediaUploadConfig;
     onSave?: () => void;
     isSaving?: boolean;
     onCancel?: () => void;
 }) {
     const editor = useEditor({
         immediatelyRender: false,
-        extensions: [
-            StarterKit,
-            Image,
-            Link.configure({
-                openOnClick: false,
-            }),
-            HorizontalRule,
-            Youtube.configure({ controls: true, nocookie: true }),
-        ],
+        extensions: getContentExtensions({ isEditable: true }),
         content: initialContent || '',
         editorProps: {
             attributes: {
@@ -54,15 +39,7 @@ export default function ContentEditor({
 
     return editor ? (
         <div>
-            <EditorToolbar
-                editor={editor}
-                entityId={entityId}
-                imageUploadUrl={imageUploadUrl}
-                entityIdField={entityIdField}
-                onSave={onSave}
-                isSaving={isSaving}
-                onCancel={onCancel}
-            />
+            <EditorToolbar editor={editor} media={media} onSave={onSave} isSaving={isSaving} onCancel={onCancel} />
             <EditorContent editor={editor} />
         </div>
     ) : (

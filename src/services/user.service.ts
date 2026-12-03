@@ -1,13 +1,15 @@
 import { renderResumePdf } from '@/components/resume-pdf/render-resume-pdf';
 import { jwtCookieSettings } from '@/constants/cookie-settings.constant';
-import { getSignInLockoutMinutes } from '@/constants/sign-in-lockout.constant';
+import { getRemainingLockoutSeconds, getSignInLockoutMinutes } from '@/constants/sign-in-lockout.constant';
 import { SupabaseBucketName } from '@/enums/supabase-bucket-name.enum';
 import { DecodedJwtPayload } from '@/types/decoded-jwt-payload.interface';
+import { ChangePasswordDto } from '@/types/dto/user/change-password.dto';
 import { UpdateUserDto } from '@/types/dto/user/update-user.dto';
 import { UserSignInDto } from '@/types/dto/user/user-sign-in.dto';
 import { UserSignUpDto } from '@/types/dto/user/user-sign-up.dto';
 import { ResponseBase } from '@/types/response/response-base';
 import { ReadUserByIdResponse } from '@/types/response/user/read-user-by-id.response';
+import { SignInLockoutResponse } from '@/types/response/user/sign-in-lockout.response';
 import { UserSignInResponse } from '@/types/response/user/user-sign-in.response';
 import { getUserId } from '@/utils/get-user-id.util';
 import { supabase } from '@/utils/supabase-client';
@@ -42,67 +44,84 @@ export class UserService {
             const user = await prisma.user.findFirst();
             if (!user) return { isSuccess: false, message: 'no user found', statusCode: 404 };
 
-            const now = new Date();
+            const rejection = await this.checkPasswordWithLockout(user, userSignInDto.password);
+            if (rejection) return rejection;
 
-            if (user.lockedUntil && user.lockedUntil > now) {
-                const remainingMinutes = Math.ceil((user.lockedUntil.getTime() - now.getTime()) / 60_000);
-                return {
-                    isSuccess: false,
-                    message: `Too many failed attempts. Try again in ${remainingMinutes} minute${remainingMinutes === 1 ? '' : 's'}.`,
-                    statusCode: 429,
-                };
-            }
+            const jwt = this.issueJwt(user.id, user.sessionVersion);
+            if (!jwt) return { isSuccess: false, message: 'secret is undefined', statusCode: 500 };
 
-            const isMatch = await bcrypt.compare(userSignInDto.password, user.passwordHash);
-
-            if (!isMatch) {
-                // The count deliberately survives an expired lockout — resetting it
-                // there would hand an attacker a fresh batch of free guesses every
-                // time one elapsed. Only a correct password clears it.
-                const failedSignInAttempts = user.failedSignInAttempts + 1;
-                const lockoutMinutes = getSignInLockoutMinutes(failedSignInAttempts);
-
-                await prisma.user.update({
-                    where: { id: user.id },
-                    data: {
-                        failedSignInAttempts,
-                        lockedUntil: lockoutMinutes > 0 ? new Date(now.getTime() + lockoutMinutes * 60_000) : null,
-                    },
-                });
-
-                if (lockoutMinutes > 0) {
-                    return {
-                        isSuccess: false,
-                        message: `Invalid password. Too many failed attempts — try again in ${lockoutMinutes} minute${lockoutMinutes === 1 ? '' : 's'}.`,
-                        statusCode: 429,
-                    };
-                }
-
-                return { isSuccess: false, message: 'invalid password', statusCode: 401 };
-            }
-
-            const jwtSecret = jwtCookieSettings.secret;
-            const jwtExpiresIn = jwtCookieSettings.expiresIn;
-            if (!jwtSecret || !jwtExpiresIn) return { isSuccess: false, message: 'secret is undefined', statusCode: 500 };
-            const token = jsonwebtoken.sign({ userId: user.id }, jwtSecret, {
-                expiresIn: jwtExpiresIn,
-            });
-
-            if (user.failedSignInAttempts !== 0 || user.lockedUntil !== null) {
-                await prisma.user.update({
-                    where: { id: user.id },
-                    data: { failedSignInAttempts: 0, lockedUntil: null },
-                });
-            }
-
-            return { isSuccess: true, message: 'signed in', jwt: token, statusCode: 200 };
+            return { isSuccess: true, message: 'signed in', jwt, statusCode: 200 };
         } catch (error) {
             console.error(error);
             return { isSuccess: false, message: "internal server error", statusCode: 500 };
         }
     }
 
-    static authorize(jwt: string | undefined): ResponseBase {
+    /**
+     * How long sign-in is still blocked, so the login screen can show the
+     * countdown straight away. It reveals nothing a single failed attempt
+     * would not — the failure count itself never leaves the server.
+     */
+    static async readSignInLockout(): Promise<SignInLockoutResponse> {
+        try {
+            const user = await prisma.user.findFirst({ select: { lockedUntil: true } });
+
+            return {
+                isSuccess: true,
+                message: 'lockout read',
+                retryAfterSeconds: getRemainingLockoutSeconds(user?.lockedUntil ?? null),
+                statusCode: 200,
+            };
+        } catch (error) {
+            console.error(error);
+            return { isSuccess: false, message: "internal server error", statusCode: 500 };
+        }
+    }
+
+    /**
+     * Requires the current password — and wrong guesses at it count toward the
+     * same lockout as sign-in, so a stolen session cannot be used to brute-force
+     * it. Bumping `sessionVersion` signs out every other device; the caller gets
+     * a fresh token so the current one stays signed in.
+     */
+    static async changePassword(dto: ChangePasswordDto): Promise<UserSignInResponse> {
+        try {
+            const user = await prisma.user.findFirst();
+            if (!user) return { isSuccess: false, message: 'no user found', statusCode: 404 };
+
+            const rejection = await this.checkPasswordWithLockout(user, dto.currentPassword);
+            if (rejection) return rejection;
+
+            if (await bcrypt.compare(dto.newPassword, user.passwordHash)) {
+                return { isSuccess: false, message: 'New password must differ from the current one.', statusCode: 400 };
+            }
+
+            const updatedUser = await prisma.user.update({
+                where: { id: user.id },
+                data: {
+                    passwordHash: await bcrypt.hash(dto.newPassword, 10),
+                    sessionVersion: { increment: 1 },
+                },
+                select: { id: true, sessionVersion: true },
+            });
+
+            const jwt = this.issueJwt(updatedUser.id, updatedUser.sessionVersion);
+            if (!jwt) return { isSuccess: false, message: 'secret is undefined', statusCode: 500 };
+
+            return { isSuccess: true, message: 'Password changed. Other devices have been signed out.', jwt, statusCode: 200 };
+        } catch (error) {
+            console.error(error);
+            return { isSuccess: false, message: "internal server error", statusCode: 500 };
+        }
+    }
+
+    /**
+     * Valid signature *and* issued under the current session version. The
+     * version check costs one tiny query, but it is what lets a password change
+     * revoke tokens already handed out. Tokens from before versioning existed
+     * carry none and count as version 0.
+     */
+    static async authorize(jwt: string | undefined): Promise<ResponseBase> {
         if (!jwt)
             return {
                 isSuccess: false,
@@ -111,9 +130,6 @@ export class UserService {
             };
 
         try {
-            // Single-tenant: signIn only ever issues a signed token to the one user
-            // in the database, so a valid signature is sufficient proof. Kept
-            // synchronous (no db call) so the proxy can run on any runtime.
             const decoded = jsonwebtoken.verify(jwt, jwtCookieSettings.secret!) as DecodedJwtPayload;
 
             if (!decoded.userId)
@@ -122,6 +138,11 @@ export class UserService {
                     message: 'token is missing a userId',
                     statusCode: 403,
                 };
+
+            const user = await prisma.user.findUnique({ where: { id: decoded.userId }, select: { sessionVersion: true } });
+
+            if (!user || user.sessionVersion !== (decoded.sessionVersion ?? 0))
+                return { isSuccess: false, message: 'Session expired. Please sign in again.', statusCode: 401 };
 
             return { isSuccess: true, message: 'authorized', statusCode: 200 };
         } catch (error) {
@@ -138,6 +159,72 @@ export class UserService {
         }
     }
 
+    /**
+     * Checks a password against the escalating lockout. Returns the rejection to
+     * send back, or null when the password is right (which also clears the
+     * failure count).
+     */
+    private static async checkPasswordWithLockout(
+        user: { id: string; passwordHash: string; failedSignInAttempts: number; lockedUntil: Date | null },
+        password: string
+    ): Promise<UserSignInResponse | null> {
+        const lockedForSeconds = getRemainingLockoutSeconds(user.lockedUntil);
+
+        if (lockedForSeconds > 0) {
+            return {
+                isSuccess: false,
+                message: 'Too many failed attempts.',
+                retryAfterSeconds: lockedForSeconds,
+                statusCode: 429,
+            };
+        }
+
+        const isMatch = await bcrypt.compare(password, user.passwordHash);
+
+        if (!isMatch) {
+            // The count deliberately survives an expired lockout — resetting it
+            // there would hand an attacker a fresh batch of free guesses every
+            // time one elapsed. Only a correct password clears it.
+            const failedSignInAttempts = user.failedSignInAttempts + 1;
+            const lockoutMinutes = getSignInLockoutMinutes(failedSignInAttempts);
+
+            await prisma.user.update({
+                where: { id: user.id },
+                data: {
+                    failedSignInAttempts,
+                    lockedUntil: lockoutMinutes > 0 ? new Date(Date.now() + lockoutMinutes * 60_000) : null,
+                },
+            });
+
+            if (lockoutMinutes > 0) {
+                return {
+                    isSuccess: false,
+                    message: 'Wrong password. Too many failed attempts.',
+                    retryAfterSeconds: lockoutMinutes * 60,
+                    statusCode: 429,
+                };
+            }
+
+            return { isSuccess: false, message: 'Wrong password.', statusCode: 401 };
+        }
+
+        if (user.failedSignInAttempts !== 0 || user.lockedUntil !== null) {
+            await prisma.user.update({
+                where: { id: user.id },
+                data: { failedSignInAttempts: 0, lockedUntil: null },
+            });
+        }
+
+        return null;
+    }
+
+    private static issueJwt(userId: string, sessionVersion: number): string | null {
+        const { secret, expiresIn } = jwtCookieSettings;
+        if (!secret || !expiresIn) return null;
+
+        return jsonwebtoken.sign({ userId, sessionVersion }, secret, { expiresIn });
+    }
+
     static async readById(): Promise<ReadUserByIdResponse> {
         try {
             // findFirst rather than getUserId() + findUnique: there is only one user,
@@ -150,7 +237,7 @@ export class UserService {
                 relationLoadStrategy: 'join',
                 // Never leave the server: the hash, and the sign-in throttling
                 // state that would tell an attacker how close a lockout is.
-                omit: { passwordHash: true, failedSignInAttempts: true, lockedUntil: true },
+                omit: { passwordHash: true, failedSignInAttempts: true, lockedUntil: true, sessionVersion: true },
                 include: {
                     skills: { orderBy: { order: 'asc' } },
                     userImages: true,
@@ -168,6 +255,7 @@ export class UserService {
                         include: { skills: { orderBy: { order: 'asc' } } },
                     },
                     portfolioItems: { orderBy: { order: 'asc' }, include: { skills: { orderBy: { order: 'asc' } } } },
+                    testimonials: { orderBy: { order: 'asc' } },
                 },
             });
 
@@ -187,13 +275,8 @@ export class UserService {
         }
     }
 
+    // Passwords are deliberately not updatable here — see changePassword().
     static async update(updateUserDto: UpdateUserDto): Promise<ResponseBase> {
-        let passwordHash = '';
-        if (updateUserDto.password && updateUserDto.password.length !== 0) {
-            passwordHash = bcrypt.hashSync(updateUserDto.password, 10);
-            delete updateUserDto.password;
-        }
-
         try {
             const userId = await getUserId();
 
@@ -201,10 +284,7 @@ export class UserService {
                 where: {
                     id: userId,
                 },
-                data: {
-                    ...updateUserDto,
-                    ...(passwordHash.length !== 0 && { passwordHash }),
-                },
+                data: updateUserDto,
             });
             return { isSuccess: true, message: 'user updated', statusCode: 200 };
         } catch (error) {

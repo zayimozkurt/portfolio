@@ -5,6 +5,7 @@ import { Button } from '@/components/Button';
 import { Input } from '@/components/Input';
 import { TextArea } from '@/components/TextArea';
 import ContentEditor from '@/components/tiptap/TipTapContentEditor';
+import { getPortfolioItemMediaUploadConfig } from '@/constants/content-media-upload-configs.constant';
 import TipTapContentViewer from '@/components/tiptap/TipTapContentViewer';
 import { ADMIN_NAVBAR_HEIGHT } from '@/constants/navbar-height/admin-navbar-height.constant';
 import { VISITOR_NAVBAR_HEIGHT } from '@/constants/navbar-height/visitor-navbar-height.constant';
@@ -20,6 +21,8 @@ import { ResponseBase } from '@/types/response/response-base';
 import AssociatedItemsRow from '@/components/AssociatedItemsRow';
 import Image from 'next/image';
 import BackButton from '@/components/BackButton';
+import { MediaLightboxScope } from '@/components/lightbox/MediaLightboxScope';
+import { LIGHTBOX_IGNORE_ATTRIBUTE, LIGHTBOX_SRC_ATTRIBUTE } from '@/utils/collect-lightbox-media.util';
 import React from 'react';
 
 export default function PageClient({ initialPortfolioItem }: { initialPortfolioItem: ExtendedPortfolioItemModel }) {
@@ -188,7 +191,7 @@ export default function PageClient({ initialPortfolioItem }: { initialPortfolioI
     }
 
     return (
-        <div className="w-full h-auto">
+        <MediaLightboxScope enabled={!isEditingMeta && !isEditingContent} className="w-full h-auto">
             <div className="w-full h-auto relative">
                 {isAdmin && !isEditingMeta && (
                     <div className="sm:absolute top-4 right-4 flex justify-end gap-2 p-2 [&>button]:flex-1 sm:[&>button]:flex-none">
@@ -258,6 +261,10 @@ export default function PageClient({ initialPortfolioItem }: { initialPortfolioI
                             width={300}
                             height={150}
                             className="object-contain w-auto h-[150px] max-w-full rounded-[20px]"
+                            // The lightbox shows the original upload, not the resized next/image copy.
+                            {...(portfolioItem.coverImageUrl && !coverImage
+                                ? { [LIGHTBOX_SRC_ATTRIBUTE]: portfolioItem.coverImageUrl }
+                                : { [LIGHTBOX_IGNORE_ATTRIBUTE]: '' })}
                         />
 
                         {isEditingMeta &&
@@ -332,9 +339,7 @@ export default function PageClient({ initialPortfolioItem }: { initialPortfolioI
                     <ContentEditor
                         initialContent={content}
                         onContentChange={setContent}
-                        entityId={portfolioItem.id}
-                        imageUploadUrl="/api/admin/portfolio-item/image/upload"
-                        entityIdField="portfolioItemId"
+                        media={getPortfolioItemMediaUploadConfig(portfolioItem.id)}
                         onSave={handleSaveContent}
                         isSaving={isSaving}
                         onCancel={toggleContentEditMode}
@@ -343,6 +348,6 @@ export default function PageClient({ initialPortfolioItem }: { initialPortfolioI
                     <TipTapContentViewer content={content} />
                 )}
             </div>
-        </div>
+        </MediaLightboxScope>
     );
 }

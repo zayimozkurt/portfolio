@@ -1,11 +1,12 @@
 'use client';
 
+import { TextInputDialog } from '@/components/TextInputDialog';
 import { SKILL_NAME_CHAR_LIMIT } from '@/constants/skill-name-char-limit.constant';
 import { Skill } from '@/generated/client';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { Check, GripVertical, Pencil, X } from 'lucide-react';
-import React, { useState } from 'react';
+import { GripVertical, Pencil, X } from 'lucide-react';
+import { useState } from 'react';
 
 export function SortableSkillPill({
     skill,
@@ -20,8 +21,7 @@ export function SortableSkillPill({
     isSaving: boolean;
     className?: string;
 }) {
-    const [isEditing, setIsEditing] = useState(false);
-    const [editName, setEditName] = useState(skill.name);
+    const [isRenameDialogOpen, setIsRenameDialogOpen] = useState(false);
 
     const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
         id: skill.id,
@@ -33,36 +33,21 @@ export function SortableSkillPill({
         opacity: isDragging ? 0 : 1,
     };
 
-    async function handleConfirm() {
-        const trimmed = editName.trim();
-        if (!trimmed || trimmed === skill.name) {
-            setIsEditing(false);
-            return;
-        }
-        const success = await onRename(skill.id, trimmed);
-        if (success) setIsEditing(false);
-    }
-
-    function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
-        if (e.key === 'Enter') handleConfirm();
-        if (e.key === 'Escape') { setEditName(skill.name); setIsEditing(false); }
-    }
-
     return (
-        <div className='w-full flex justify-center items'>
+        <div className='w-full min-w-0 flex justify-center'>
             <span
                 ref={setNodeRef}
                 style={style}
-                className={`max-w-[220px] h-auto
+                className={`max-w-full sm:max-w-[220px] min-w-0 h-auto
                     px-2 py-1 sm:px-3 sm:py-1.5 bg-surface-tertiary text-text-secondary font-medium rounded-full border
                     text-xs ${skill.name.length > SKILL_NAME_CHAR_LIMIT / 2 ? '' : 'sm:text-sm'}
                     border-border-muted hover:bg-border-muted transition-colors flex items-center gap-0.5 sm:gap-1.5 select-none
                     ${className}
                 `}
             >
-                {isSaving || isEditing ? (
+                {isSaving ? (
                     <button
-                        className="text-text-muted hover:text-text-tertiary transition-colors -ml-1"
+                        className="shrink-0 text-text-muted hover:text-text-tertiary transition-colors -ml-1"
                         aria-label={`Drag to reorder ${skill.name}`}
                         disabled={true}
                     >
@@ -72,7 +57,7 @@ export function SortableSkillPill({
                     <button
                         {...attributes}
                         {...listeners}
-                        className="cursor-grab active:cursor-grabbing text-text-muted hover:text-text-tertiary transition-colors -ml-1"
+                        className="shrink-0 cursor-grab active:cursor-grabbing text-text-muted hover:text-text-tertiary transition-colors -ml-1"
                         aria-label={`Drag to reorder ${skill.name}`}
                         style={{ touchAction: 'none' }}
                     >
@@ -80,37 +65,16 @@ export function SortableSkillPill({
                     </button>
                 )}
 
-                {isEditing ? (
-                    <input
-                        autoFocus
-                        value={editName}
-                        onChange={(e) => setEditName(e.target.value)}
-                        onKeyDown={handleKeyDown}
-                        maxLength={SKILL_NAME_CHAR_LIMIT}
-                        disabled={isSaving}
-                        className="w-[100px] sm:w-[150px] min-w-0 bg-transparent outline-none border-b border-border-theme text-xs"
-                    />
-                ) : (
-                    <p className='max-w-[115px] sm:max-w-[175px] truncate'>{skill.name}</p>
-                )}
+                <p className='min-w-0 sm:max-w-[175px] truncate' title={skill.name}>{skill.name}</p>
 
-                {isEditing ? (
-                    <button
-                        onClick={handleConfirm}
-                        disabled={isSaving}
-                        className="text-text-primary hover:text-text-secondary transition-colors cursor-pointer shrink-0"
-                    >
-                        <Check size={12} />
-                    </button>
-                ) : (
-                    <button
-                        onClick={() => { setEditName(skill.name); setIsEditing(true); }}
-                        disabled={isSaving}
-                        className="text-text-muted hover:text-text-primary transition-colors cursor-pointer shrink-0"
-                    >
-                        <Pencil size={12} />
-                    </button>
-                )}
+                <button
+                    onClick={() => setIsRenameDialogOpen(true)}
+                    disabled={isSaving}
+                    aria-label={`Rename ${skill.name}`}
+                    className="text-text-muted hover:text-text-primary transition-colors cursor-pointer shrink-0"
+                >
+                    <Pencil size={12} />
+                </button>
 
                 <button
                     onClick={() => onDelete(skill.id, skill.name)}
@@ -121,6 +85,17 @@ export function SortableSkillPill({
                     <X size={11} />
                 </button>
             </span>
+
+            {isRenameDialogOpen && (
+                <TextInputDialog
+                    title="Rename skill"
+                    label="Skill name"
+                    initialValue={skill.name}
+                    maxLength={SKILL_NAME_CHAR_LIMIT}
+                    onConfirm={(newName) => onRename(skill.id, newName)}
+                    onClose={() => setIsRenameDialogOpen(false)}
+                />
+            )}
         </div>
     );
 }

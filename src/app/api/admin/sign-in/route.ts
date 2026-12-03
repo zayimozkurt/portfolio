@@ -1,17 +1,27 @@
-import { jwtCookieSettings } from '@/constants/cookie-settings.constant';
 import { UserService } from '@/services/user.service';
 import { UserSignInDto } from '@/types/dto/user/user-sign-in.dto';
-import { ResponseBase } from '@/types/response/response-base';
+import { UserSignInResponse } from '@/types/response/user/user-sign-in.response';
+import { setJwtCookie } from '@/utils/set-jwt-cookie.util';
 import { validateDto } from '@/utils/validate-dto.util';
-import { ResponseCookie } from 'next/dist/compiled/@edge-runtime/cookies';
-import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
+
+/** Responds the way the client expects, plus the standard Retry-After header while locked. */
+function toJsonResponse({ jwt: _jwt, ...response }: UserSignInResponse) {
+    return NextResponse.json(response, {
+        status: response.statusCode,
+        headers: response.retryAfterSeconds ? { 'Retry-After': String(response.retryAfterSeconds) } : undefined,
+    });
+}
+
+/** Current lockout, so the login screen can show its countdown before anyone types. */
+export async function GET() {
+    const response = await UserService.readSignInLockout();
+    return NextResponse.json(response, { status: response.statusCode, headers: { 'Cache-Control': 'no-store' } });
+}
 
 export async function POST(req: Request) {
     try {
-        const reqBody = await req.json();
-
-        const validateDtoResponse = await validateDto(UserSignInDto, reqBody);
+        const validateDtoResponse = await validateDto(UserSignInDto, await req.json());
 
         if (!validateDtoResponse.isSuccess || !validateDtoResponse.body) {
             return NextResponse.json(validateDtoResponse, { status: validateDtoResponse.statusCode });
@@ -19,31 +29,11 @@ export async function POST(req: Request) {
 
         const response = await UserService.signIn(validateDtoResponse.body);
 
-        if (!response.isSuccess || !response.jwt) return NextResponse.json(response, { status: response.statusCode });
+        if (response.isSuccess && response.jwt) await setJwtCookie(response.jwt);
 
-        const cookieOptions: Partial<ResponseCookie> = {
-            maxAge: jwtCookieSettings.expiresIn,
-            secure: jwtCookieSettings.isSecure,
-            httpOnly: jwtCookieSettings.isHttpOnly,
-            sameSite: jwtCookieSettings.sameSite
-        };
-
-        const cookieStore = await cookies();
-
-        cookieStore.set('jwt', response.jwt, cookieOptions);
-
-        const responseBase: ResponseBase = {
-            isSuccess: response.isSuccess,
-            message: response.message,
-            statusCode: response.statusCode,
-        };
-
-        return NextResponse.json(responseBase, { status: responseBase.statusCode });
+        return toJsonResponse(response);
     } catch (error) {
         console.error(error);
-
-        const response: ResponseBase = { isSuccess: false, message: 'internal server error', statusCode: 500 };
-
-        return NextResponse.json(response, { status: 500 });
+        return toJsonResponse({ isSuccess: false, message: 'internal server error', statusCode: 500 });
     }
 }

@@ -52,6 +52,8 @@ export function ResumeNavigationSidebar() {
                     return;
                 } else if (itemId === ResumeNavigationItemId.EDUCATION && user.educations.length === 0 && !isAdmin) {
                     return;
+                } else if (itemId === ResumeNavigationItemId.TESTIMONIALS && user.testimonials.length === 0 && !isAdmin) {
+                    return;
                 }
 
                 return (

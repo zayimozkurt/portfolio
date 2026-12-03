@@ -260,6 +260,30 @@ export function ResumeDocument({ user }: { user: ExtendedUserModel }) {
                         })}
                     </Section>
                 ) : null}
+
+                {/* Classic CV references: who to contact, not the full quote. */}
+                {user.testimonials.length > 0 ? (
+                    <Section title="References">
+                        {user.testimonials.map((testimonial) => (
+                            <View key={testimonial.id} style={styles.entry} wrap={false}>
+                                <Text style={styles.entryHeader}>
+                                    {[testimonial.fullName, testimonial.role, testimonial.company].filter(Boolean).join(' | ')}
+                                </Text>
+                                <Text style={styles.paragraph}>
+                                    <Link src={`mailto:${testimonial.email}`} style={styles.link}>
+                                        {testimonial.email}
+                                    </Link>
+                                    {testimonial.link ? <Text> | </Text> : null}
+                                    {testimonial.link ? (
+                                        <Link src={testimonial.link} style={styles.link}>
+                                            {displayOf(testimonial.link)}
+                                        </Link>
+                                    ) : null}
+                                </Text>
+                            </View>
+                        ))}
+                    </Section>
+                ) : null}
             </Page>
         </Document>
     );

@@ -32,12 +32,17 @@ model User {
     failedSignInAttempts Int       @default(0)
     lockedUntil          DateTime?
 
+    // Bumped on every password change. Each JWT carries the version it was issued
+    // under, so incrementing it signs out every other device at once.
+    sessionVersion Int @default(0)
+
     userImages     UserImage[]
     contacts       Contact[]
     skills         Skill[]
     experiences    Experience[]
     educations     Education[]
     portfolioItems PortfolioItem[]
+    testimonials   Testimonial[]
 }
 
 model Skill {
@@ -123,4 +128,19 @@ model PortfolioItem {
     skills Skill[]
 
     @@unique([userId, title])
+}
+
+model Testimonial {
+    id     String @id @default(uuid())
+    user   User   @relation(fields: [userId], references: [id])
+    userId String
+
+    fullName String
+    email    String
+    role     String
+    company  String?
+    quote    String
+    imageUrl String?
+    link     String?
+    order    Int
 }

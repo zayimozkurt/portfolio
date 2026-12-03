@@ -27,9 +27,13 @@ export default async function RootLayout({
     // Fetched here rather than in the browser: the server already has a database
     // connection, so doing it client-side would mean shipping HTML, hydrating,
     // and only then starting the round trip.
-    const [extractedCookies, readUserResponse] = await Promise.all([cookies(), UserService.readById()]);
+    const extractedCookies = await cookies();
+    const [readUserResponse, authorizationResponse] = await Promise.all([
+        UserService.readById(),
+        UserService.authorize(extractedCookies.get('jwt')?.value),
+    ]);
 
-    const isAdmin = UserService.authorize(extractedCookies.get('jwt')?.value).isSuccess;
+    const isAdmin = authorizationResponse.isSuccess;
 
     // Round-tripped through JSON so the store receives exactly what
     // /api/visitor/user/read would return — Dates as ISO strings. Handing the raw

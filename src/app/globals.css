@@ -153,7 +153,8 @@ html {
 [id='about'],
 [id='skills'],
 [id='experiences'],
-[id='educations'] {
+[id='educations'],
+[id='testimonials'] {
     scroll-margin-top: 68px;
 }
 
@@ -249,4 +250,60 @@ html {
 
 .dark .prose hr::after {
     color: #d1d5db;
+}
+
+/* ── Uploaded videos in rich-text content ─────────────────────────────── */
+.tiptap-video {
+    position: relative;
+    margin: 1.5em auto;
+    width: fit-content;
+    max-width: 100%;
+}
+
+.tiptap-video video {
+    display: block;
+    max-width: 100%;
+    max-height: 400px;
+    border-radius: 0.5rem;
+    background: #000;
+}
+
+/* ── Media lightbox ───────────────────────────────────────────────────────
+   Inside an enabled scope, media opens in the lightbox instead of playing
+   inline. Videos and YouTube embeds get a transparent overlay so the click
+   lands on the page rather than inside the player (or the iframe, whose
+   clicks the page can never see). */
+[data-lightbox-scope] img:not([data-lightbox-ignore]) {
+    cursor: zoom-in;
+}
+
+[data-lightbox-scope] .tiptap-video,
+[data-lightbox-scope] [data-youtube-video] {
+    position: relative;
+    cursor: zoom-in;
+}
+
+[data-lightbox-scope] .tiptap-video::after,
+[data-lightbox-scope] [data-youtube-video]::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+}
+
+[data-lightbox-scope] .tiptap-video::after {
+    border-radius: 0.5rem;
+    background: rgb(0 0 0 / 0.15)
+        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='rgba(0,0,0,0.55)'/%3E%3Cpath d='M26 20l18 12-18 12z' fill='white'/%3E%3C/svg%3E")
+        center / 64px no-repeat;
+}
+
+/* Wrong-password shake, as on a phone lock screen. */
+@keyframes shake {
+    0%, 100% { transform: translateX(0); }
+    20%, 60% { transform: translateX(-8px); }
+    40%, 80% { transform: translateX(8px); }
+}
+
+@theme {
+    --animate-shake: shake 0.4s ease-in-out;
 }

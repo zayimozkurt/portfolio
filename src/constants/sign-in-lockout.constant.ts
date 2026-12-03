@@ -22,3 +22,10 @@ export function getSignInLockoutMinutes(failedAttempts: number): number {
 
     return SIGN_IN_LOCKOUT_MINUTES_BY_ATTEMPT[failedAttempts] ?? MAX_SIGN_IN_LOCKOUT_MINUTES;
 }
+
+/** Whole seconds until `lockedUntil`, or 0 when sign-in is not locked. */
+export function getRemainingLockoutSeconds(lockedUntil: Date | null): number {
+    if (!lockedUntil) return 0;
+
+    return Math.max(0, Math.ceil((lockedUntil.getTime() - Date.now()) / 1000));
+}

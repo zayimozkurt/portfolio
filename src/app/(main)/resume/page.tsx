@@ -5,6 +5,7 @@ import { EducationsSection } from '@/components/resume/educations/EducationsSect
 import { ExperiencesSection } from '@/components/resume/experiences/ExperiencesSection';
 import { ResumeNavigationSidebar } from '@/components/resume/ResumeNavigationSidebar';
 import { SkillsSection } from '@/components/resume/skills/SkillsSection';
+import { TestimonialsSection } from '@/components/resume/testimonials/TestimonialsSection';
 import { ADMIN_NAVBAR_HEIGHT } from '@/constants/navbar-height/admin-navbar-height.constant';
 import { VISITOR_NAVBAR_HEIGHT } from '@/constants/navbar-height/visitor-navbar-height.constant';
 import { ResumeNavigationItemId } from '@/enums/resume-navigation-item-id.enum';
@@ -38,6 +39,8 @@ export default function Page() {
                 <ExperiencesSection id={ResumeNavigationItemId.EXPERIENCE} />
                 
                 <EducationsSection id={ResumeNavigationItemId.EDUCATION} />
+
+                <TestimonialsSection id={ResumeNavigationItemId.TESTIMONIALS} />
             </div>
         </div>
     );

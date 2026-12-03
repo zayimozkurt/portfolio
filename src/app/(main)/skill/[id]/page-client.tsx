@@ -4,7 +4,9 @@ import AssociatedItemsRow from '@/components/AssociatedItemsRow';
 import BackButton from '@/components/BackButton';
 import { Button } from '@/components/Button';
 import { Input } from '@/components/Input';
+import { MediaLightboxScope } from '@/components/lightbox/MediaLightboxScope';
 import ContentEditor from '@/components/tiptap/TipTapContentEditor';
+import { getSkillMediaUploadConfig } from '@/constants/content-media-upload-configs.constant';
 import TipTapContentViewer from '@/components/tiptap/TipTapContentViewer';
 import { ADMIN_NAVBAR_HEIGHT } from '@/constants/navbar-height/admin-navbar-height.constant';
 import { VISITOR_NAVBAR_HEIGHT } from '@/constants/navbar-height/visitor-navbar-height.constant';
@@ -102,7 +104,7 @@ export default function PageClient({ skill }: { skill: ExtendedSkillModel }) {
     }
 
     return (
-        <div className="w-full h-full">
+        <MediaLightboxScope enabled={!isEditingMeta && !isEditingContent} className="w-full h-full">
             <div className="relative">
                 {isAdmin && !isEditingMeta && (
                     <div className="sm:absolute top-4 right-4 flex justify-end p-2 [&>button]:flex-1 sm:[&>button]:flex-none">
@@ -170,9 +172,7 @@ export default function PageClient({ skill }: { skill: ExtendedSkillModel }) {
                     <ContentEditor
                         initialContent={content}
                         onContentChange={setContent}
-                        entityId={skill.id}
-                        imageUploadUrl="/api/admin/skill/image/upload"
-                        entityIdField="skillId"
+                        media={getSkillMediaUploadConfig(skill.id)}
                         onSave={handleSaveContent}
                         isSaving={isSaving}
                         onCancel={toggleContentEditMode}
@@ -181,6 +181,6 @@ export default function PageClient({ skill }: { skill: ExtendedSkillModel }) {
                     <TipTapContentViewer content={content} />
                 )}
             </div>
-        </div>
+        </MediaLightboxScope>
     );
 }
